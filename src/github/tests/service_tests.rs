@@ -109,6 +109,14 @@ impl GithubClient for MockClient {
 
         Ok(())
     }
+
+    async fn repos(&self, _owner: &str) -> Result<Vec<String>, ClientError> {
+        Ok(vec![])
+    }
+
+    async fn members(&self, _owner: &str) -> Result<Vec<String>, ClientError> {
+        Ok(vec![])
+    }
 }
 
 fn repos(names: &[&str]) -> Vec<String> {

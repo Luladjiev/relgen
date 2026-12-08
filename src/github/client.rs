@@ -41,4 +41,6 @@ pub trait GithubClient {
         pr: u64,
         reviewers: &[String],
     ) -> Result<(), ClientError>;
+    async fn repos(&self, owner: &str) -> Result<Vec<String>, ClientError>;
+    async fn members(&self, owner: &str) -> Result<Vec<String>, ClientError>;
 }

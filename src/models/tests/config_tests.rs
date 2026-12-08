@@ -133,3 +133,73 @@ fn default_path_is_relgen_toml_in_the_home_directory() {
         assert_eq!(path.parent(), dirs::home_dir().as_deref());
     }
 }
+
+#[test]
+fn set_owner_replaces_an_existing_section_case_insensitively() {
+    let mut config: Config = toml::from_str(SAMPLE).expect("config should parse");
+
+    config.set_owner("ACME", vec!["worker".to_string()], vec!["dave".to_string()]);
+
+    assert_eq!(config.owners.len(), 2);
+    assert_eq!(config.for_owner("acme").repos, ["worker"]);
+    assert_eq!(config.for_owner("acme").reviewers, ["dave"]);
+    assert_eq!(config.for_owner("other-org").repos, ["service"]);
+}
+
+#[test]
+fn set_owner_keeps_the_other_sections() {
+    let mut config: Config = toml::from_str(SAMPLE).expect("config should parse");
+
+    config.set_owner("new-org", vec!["api".to_string()], vec![]);
+
+    assert_eq!(config.owners.len(), 3);
+    assert_eq!(config.for_owner("acme").repos, ["api", "web"]);
+    assert_eq!(config.for_owner("new-org").repos, ["api"]);
+    assert!(config.for_owner("new-org").reviewers.is_empty());
+}
+
+#[test]
+fn save_at_round_trips_through_toml() {
+    let path = temp_path("save");
+    let mut config = Config::default();
+    config.set_owner("acme", vec!["api".to_string()], vec!["alice".to_string()]);
+
+    config.save_at(&path).expect("config should be written");
+
+    let loaded = Config::load_from(Some(&path)).expect("config should load");
+
+    fs::remove_file(&path).ok();
+
+    assert_eq!(loaded.for_owner("acme").repos, ["api"]);
+    assert_eq!(loaded.for_owner("acme").reviewers, ["alice"]);
+}
+
+#[test]
+fn saved_config_uses_the_owner_table_and_skips_empty_lists() {
+    let mut config = Config::default();
+    config.set_owner("acme", vec!["api".to_string()], vec![]);
+
+    let contents = toml::to_string_pretty(&config).expect("config should encode");
+
+    assert!(
+        contents.contains("[owners.acme]"),
+        "unexpected output: {contents}"
+    );
+    assert!(
+        contents.contains("repos = [\"api\"]"),
+        "unexpected output: {contents}"
+    );
+    assert!(
+        !contents.contains("reviewers"),
+        "unexpected output: {contents}"
+    );
+}
+
+#[test]
+fn load_or_default_treats_a_missing_file_as_empty() {
+    let path = temp_path("absent");
+
+    let config = Config::load_or_default(&path).expect("missing file should not fail");
+
+    assert!(config.owners.is_empty());
+}

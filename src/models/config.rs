@@ -1,5 +1,5 @@
-use serde::Deserialize;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,19 +15,19 @@ impl fmt::Display for ConfigError {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    #[serde(default)]
-    pub owners: HashMap<String, OwnerConfig>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub owners: BTreeMap<String, OwnerConfig>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwnerConfig {
-    #[serde(default, alias = "repo")]
+    #[serde(default, alias = "repo", skip_serializing_if = "Vec::is_empty")]
     pub repos: Vec<String>,
-    #[serde(default, alias = "reviewer")]
+    #[serde(default, alias = "reviewer", skip_serializing_if = "Vec::is_empty")]
     pub reviewers: Vec<String>,
 }
 
@@ -46,6 +46,58 @@ impl Config {
 
     pub fn default_path() -> Option<PathBuf> {
         dirs::home_dir().map(|home| home.join(".relgen.toml"))
+    }
+
+    /// Like [`Config::load_from`] but a missing file is treated as an empty
+    /// configuration.
+    pub fn load_or_default(path: &Path) -> Result<Config, ConfigError> {
+        Config::read_if_exists(path)
+    }
+
+    /// Replaces the section of `owner`, keeping the other owners untouched.
+    /// An existing section with a differently cased name is replaced as well.
+    pub fn set_owner(&mut self, owner: &str, repos: Vec<String>, reviewers: Vec<String>) {
+        let existing = self
+            .owners
+            .keys()
+            .find(|name| name.eq_ignore_ascii_case(owner))
+            .cloned();
+
+        if let Some(existing) = existing {
+            self.owners.remove(&existing);
+        }
+
+        self.owners
+            .insert(owner.to_string(), OwnerConfig { repos, reviewers });
+    }
+
+    pub fn save_at(&self, path: &Path) -> Result<(), ConfigError> {
+        let contents = toml::to_string_pretty(self).map_err(|err| ConfigError {
+            message: format!("Failed to encode the config: {err}"),
+        })?;
+
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|err| ConfigError {
+                    message: format!("Failed to create the directory {}: {err}", parent.display()),
+                })?;
+            }
+        }
+
+        // Write next to the target and rename over it, so a crash mid-write
+        // cannot truncate the other owners' sections.
+        let temp = path.with_extension("tmp");
+
+        fs::write(&temp, contents).map_err(|err| ConfigError {
+            message: format!("Failed to write config file {}: {err}", temp.display()),
+        })?;
+
+        fs::rename(&temp, path).map_err(|err| {
+            let _ = fs::remove_file(&temp);
+            ConfigError {
+                message: format!("Failed to write config file {}: {err}", path.display()),
+            }
+        })
     }
 
     /// Returns the repositories and reviewers configured for `owner`, matching

@@ -1,7 +1,8 @@
 use crate::github::client::{ClientError, GithubClient};
+use octocrab::models::Repository;
 use octocrab::params::State;
-use octocrab::Octocrab;
-use serde::Deserialize;
+use octocrab::{Octocrab, Page};
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 pub struct Response {
@@ -96,6 +97,82 @@ impl GithubClient for OctocrabClient {
 
         Ok(())
     }
+
+    async fn repos(&self, owner: &str) -> Result<Vec<String>, ClientError> {
+        let page = match self
+            .octocrab
+            .orgs(owner)
+            .list_repos()
+            .per_page(100u8)
+            .send()
+            .await
+        {
+            Ok(page) => page,
+            Err(err) if is_not_found(&err) => self
+                .octocrab
+                .get::<Page<Repository>, _, _>(
+                    format!("/users/{owner}/repos"),
+                    Some(&ListParams { per_page: 100 }),
+                )
+                .await
+                .map_err(|err| ClientError {
+                    message: format!("Failed to list repositories of {owner}: {}", describe(err)),
+                })?,
+            Err(err) => {
+                return Err(ClientError {
+                    message: format!("Failed to list repositories of {owner}: {}", describe(err)),
+                })
+            }
+        };
+
+        let all = self
+            .octocrab
+            .all_pages(page)
+            .await
+            .map_err(|err| ClientError {
+                message: format!("Failed to list repositories of {owner}: {}", describe(err)),
+            })?;
+
+        Ok(sorted(all.into_iter().map(|repo| repo.name)))
+    }
+
+    async fn members(&self, owner: &str) -> Result<Vec<String>, ClientError> {
+        let page = self
+            .octocrab
+            .orgs(owner)
+            .list_members()
+            .per_page(100u8)
+            .send()
+            .await
+            .map_err(|err| ClientError {
+                message: format!("Failed to list members of {owner}: {}", describe(err)),
+            })?;
+
+        let all = self
+            .octocrab
+            .all_pages(page)
+            .await
+            .map_err(|err| ClientError {
+                message: format!("Failed to list members of {owner}: {}", describe(err)),
+            })?;
+
+        Ok(sorted(all.into_iter().map(|author| author.login)))
+    }
+}
+
+#[derive(Serialize)]
+struct ListParams {
+    per_page: u8,
+}
+
+fn is_not_found(err: &octocrab::Error) -> bool {
+    matches!(err, octocrab::Error::GitHub { source, .. } if source.status_code.as_u16() == 404)
+}
+
+fn sorted(values: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut values: Vec<String> = values.into_iter().collect();
+    values.sort_by_key(|value| value.to_lowercase());
+    values
 }
 
 fn describe(err: octocrab::Error) -> String {

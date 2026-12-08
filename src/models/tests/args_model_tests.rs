@@ -1,7 +1,7 @@
-use crate::models::args::Args;
+use crate::models::args::{Args, Command, ConfigAction};
 use crate::models::config::{Config, OwnerConfig};
 use clap::Parser;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 fn strings(values: &[&str]) -> Vec<String> {
@@ -10,7 +10,7 @@ fn strings(values: &[&str]) -> Vec<String> {
 
 fn config_with(owner: &str, repos: &[&str], reviewers: &[&str]) -> Config {
     Config {
-        owners: HashMap::from([(
+        owners: BTreeMap::from([(
             owner.to_string(),
             OwnerConfig {
                 repos: strings(repos),
@@ -24,6 +24,10 @@ fn args_for(owner: &str) -> Args {
     Args::parse_from([
         "relgen", "--base", "master", "--head", "main", "--owner", owner,
     ])
+}
+
+fn release_for(owner: &str) -> crate::models::args::Release {
+    args_for(owner).release().expect("args should be complete")
 }
 
 #[test]
@@ -44,11 +48,13 @@ fn test_parse_args() {
         "JohnDoe",
     ]);
 
-    assert_eq!(args.base, "master");
-    assert_eq!(args.head, "slave");
-    assert_eq!(args.owner, "coolOrg");
-    assert_eq!(args.repo, ["example/repo", "example/another-repo"]);
-    assert_eq!(args.reviewer, ["JohnDoe"]);
+    let release = args.release().expect("args should be complete");
+
+    assert_eq!(release.base, "master");
+    assert_eq!(release.head, "slave");
+    assert_eq!(release.owner, "coolOrg");
+    assert_eq!(release.repo, ["example/repo", "example/another-repo"]);
+    assert_eq!(release.reviewer, ["JohnDoe"]);
 }
 
 #[test]
@@ -64,34 +70,84 @@ fn test_parse_args_config_flag() {
 }
 
 #[test]
+fn release_requires_base_head_and_owner() {
+    let args = Args::parse_from(["relgen"]);
+
+    let err = args
+        .release()
+        .expect_err("release args should be incomplete");
+
+    assert!(err.contains("--base"), "unexpected message: {err}");
+    assert!(err.contains("--head"), "unexpected message: {err}");
+    assert!(err.contains("--owner"), "unexpected message: {err}");
+}
+
+#[test]
+fn parses_the_config_set_subcommand_without_release_args() {
+    let args = Args::parse_from([
+        "relgen",
+        "config",
+        "set",
+        "--owner",
+        "acme",
+        "--config",
+        "custom.toml",
+    ]);
+
+    let Some(Command::Config {
+        action: ConfigAction::Set(set),
+    }) = args.command
+    else {
+        panic!("expected the config set subcommand");
+    };
+
+    assert_eq!(set.owner, "acme");
+    assert_eq!(set.config, Some(PathBuf::from("custom.toml")));
+}
+
+#[test]
+fn config_set_defaults_to_the_default_config_path() {
+    let args = Args::parse_from(["relgen", "config", "set", "--owner", "acme"]);
+
+    let Some(Command::Config {
+        action: ConfigAction::Set(set),
+    }) = args.command
+    else {
+        panic!("expected the config set subcommand");
+    };
+
+    assert_eq!(set.config, None);
+}
+
+#[test]
 fn config_fills_lists_for_the_given_owner() {
-    let mut args = args_for("coolOrg");
+    let mut release = release_for("coolOrg");
 
-    args.apply_config(config_with("coolOrg", &["api", "web"], &["alice"]));
+    release.apply_config(config_with("coolOrg", &["api", "web"], &["alice"]));
 
-    assert_eq!(args.repo, ["api", "web"]);
-    assert_eq!(args.reviewer, ["alice"]);
+    assert_eq!(release.repo, ["api", "web"]);
+    assert_eq!(release.reviewer, ["alice"]);
 }
 
 #[test]
 fn config_of_another_owner_is_ignored() {
-    let mut args = args_for("coolOrg");
+    let mut release = release_for("coolOrg");
 
-    args.apply_config(config_with("otherOrg", &["api"], &["alice"]));
+    release.apply_config(config_with("otherOrg", &["api"], &["alice"]));
 
-    assert!(args.repo.is_empty());
-    assert!(args.reviewer.is_empty());
-    assert!(args.validate().is_err());
+    assert!(release.repo.is_empty());
+    assert!(release.reviewer.is_empty());
+    assert!(release.validate().is_err());
 }
 
 #[test]
 fn owner_section_is_matched_case_insensitively() {
-    let mut args = args_for("coolOrg");
+    let mut release = release_for("coolOrg");
 
-    args.apply_config(config_with("CoolOrg", &["api"], &["alice"]));
+    release.apply_config(config_with("CoolOrg", &["api"], &["alice"]));
 
-    assert_eq!(args.repo, ["api"]);
-    assert_eq!(args.reviewer, ["alice"]);
+    assert_eq!(release.repo, ["api"]);
+    assert_eq!(release.reviewer, ["alice"]);
 }
 
 #[test]
@@ -101,11 +157,13 @@ fn cli_lists_override_config() {
     ];
     argv.extend(["--repo", "cli/repo", "--reviewer", "Carol"]);
 
-    let mut args = Args::parse_from(argv);
-    args.apply_config(config_with("coolOrg", &["from-config"], &["alice"]));
+    let mut release = Args::parse_from(argv)
+        .release()
+        .expect("args should be complete");
+    release.apply_config(config_with("coolOrg", &["from-config"], &["alice"]));
 
-    assert_eq!(args.repo, ["cli/repo"]);
-    assert_eq!(args.reviewer, ["Carol"]);
+    assert_eq!(release.repo, ["cli/repo"]);
+    assert_eq!(release.reviewer, ["Carol"]);
 }
 
 #[test]
@@ -115,11 +173,13 @@ fn config_and_cli_are_merged_per_list() {
     ];
     argv.extend(["--repo", "api"]);
 
-    let mut args = Args::parse_from(argv);
-    args.apply_config(config_with("coolOrg", &["web"], &["alice"]));
+    let mut release = Args::parse_from(argv)
+        .release()
+        .expect("args should be complete");
+    release.apply_config(config_with("coolOrg", &["web"], &["alice"]));
 
-    assert_eq!(args.repo, ["api"]);
-    assert_eq!(args.reviewer, ["alice"]);
+    assert_eq!(release.repo, ["api"]);
+    assert_eq!(release.reviewer, ["alice"]);
 }
 
 #[test]
@@ -141,26 +201,28 @@ fn apply_config_removes_duplicates() {
         "--reviewer",
         "alice",
     ];
-    argv.extend(["--repo", "web"]);
+    argv.extend(["--repo", "web", "--repo", "API"]);
 
-    let mut args = Args::parse_from(argv);
-    args.apply_config(Config::default());
+    let mut release = Args::parse_from(argv)
+        .release()
+        .expect("args should be complete");
+    release.apply_config(Config::default());
 
-    assert_eq!(args.repo, ["api", "web"]);
-    assert_eq!(args.reviewer, ["alice"]);
+    assert_eq!(release.repo, ["api", "web"]);
+    assert_eq!(release.reviewer, ["alice"]);
 }
 
 #[test]
 fn validate_requires_at_least_one_repo() {
-    let mut args = args_for("coolOrg");
+    let mut release = release_for("coolOrg");
 
-    let err = args.validate().expect_err("empty repo list should fail");
+    let err = release.validate().expect_err("empty repo list should fail");
     assert!(err.contains("coolOrg"), "unexpected message: {err}");
     assert!(
         err.contains("[owners.coolOrg]"),
         "unexpected message: {err}"
     );
 
-    args.apply_config(config_with("coolOrg", &["api"], &[]));
-    assert!(args.validate().is_ok());
+    release.apply_config(config_with("coolOrg", &["api"], &[]));
+    assert!(release.validate().is_ok());
 }

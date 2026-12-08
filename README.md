@@ -53,8 +53,26 @@ Relgen reads `~/.relgen.toml` from your home directory (`%USERPROFILE%\.relgen.t
 `--repo api` together with a section that only sets `reviewers` works as expected. Duplicate entries are removed, and
 the singular keys `repo` / `reviewer` are accepted as well.
 
-A missing default config file is ignored. A `--config` path that does not exist, or a file that fails to parse, is an
-error, and unknown keys are rejected so typos don't pass silently.
+A missing default config file is ignored, and `relgen config set` creates the file when it does not exist yet. For a
+release run, a `--config` path that does not exist is an error, and any file that fails to parse is an error; unknown
+keys are rejected so typos don't pass silently.
+
+### Choosing repositories and reviewers interactively
+
+```bash
+relgen config set --owner acme
+```
+
+lists the repositories of `acme`, opens a fuzzy multi-select with the currently configured repositories already selected,
+and then asks about reviewers. Type to filter, space toggles an entry, the right arrow selects the entries that match
+the current filter (use it on an unfiltered list to select everything — it replaces the selection rather than adding to
+it) and the left arrow clears the selection. The reviewer prompt uses the organization's members, which requires a token
+with `read:org`; if the members cannot be listed (personal account, or the token is not allowed to see them) relgen
+falls back to typing usernames by hand.
+
+The picked lists replace that owner's section, other owners are left untouched, and the file is written to
+`~/.relgen.toml` unless `--config <path>` says otherwise; a missing file is created. Cancelling the prompts (Esc or
+Ctrl+C) leaves the file unchanged, and the command refuses to start without a terminal.
 
 With a config file in place, the example above becomes:
 

@@ -1,3 +1,4 @@
+mod config_editor;
 mod github;
 mod models;
 
@@ -5,16 +6,42 @@ use crate::github::octocrab::OctocrabClient;
 use clap::Parser;
 use futures::future::join_all;
 use github::service::GitHub;
-use models::args::Args;
+use models::args::{Args, Command, ConfigAction};
 use models::config::Config;
 use octocrab::Octocrab;
 
 #[tokio::main]
 async fn main() {
-    let mut args = match Args::try_parse() {
+    let args = match Args::try_parse() {
         Ok(args) => args,
         Err(e) => {
             e.exit();
+        }
+    };
+
+    match &args.command {
+        Some(Command::Config {
+            action: ConfigAction::Set(set),
+        }) => {
+            let gh = github_client();
+
+            if let Err(message) =
+                config_editor::set_for_owner(&gh, &set.owner, set.config.as_deref()).await
+            {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+
+            return;
+        }
+        None => {}
+    }
+
+    let mut release = match args.release() {
+        Ok(release) => release,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(1);
         }
     };
 
@@ -25,13 +52,58 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    args.apply_config(config);
+    release.apply_config(config);
 
-    if let Err(message) = args.validate() {
+    if let Err(message) = release.validate() {
         eprintln!("{message}");
         std::process::exit(1);
     }
 
+    let gh = github_client();
+
+    let repos = gh
+        .get_repos_with_changes(&release.owner, &release.repo, &release.base, &release.head)
+        .await;
+
+    let (gh, release) = (&gh, &release);
+
+    let created = join_all(repos.iter().map(|repo| async move {
+        gh.create_pr(
+            &release.owner,
+            repo,
+            &release.base,
+            &release.base_name,
+            &release.head,
+            release.dry_run,
+        )
+        .await
+        .map(|pr_number| pr_number.map(|n| (repo, n)))
+    }))
+    .await;
+
+    let prs = created
+        .into_iter()
+        .filter_map(|res| res.inspect_err(|err| eprintln!("{err}")).ok().flatten());
+
+    let reviewed = join_all(prs.map(|(repo, pr_number)| {
+        gh.request_reviews(
+            &release.owner,
+            repo,
+            pr_number,
+            &release.reviewer,
+            release.dry_run,
+        )
+    }))
+    .await;
+
+    for err in reviewed.into_iter().filter_map(Result::err) {
+        eprintln!("{err}");
+    }
+}
+
+/// Reads `GITHUB_TOKEN` and builds the GitHub client. Only the paths that talk
+/// to GitHub call this, so argument and config errors surface first.
+fn github_client() -> GitHub<OctocrabClient> {
     let token = match std::env::var("GITHUB_TOKEN") {
         Ok(token) => token,
         Err(e) => {
@@ -45,39 +117,7 @@ async fn main() {
         .build()
         .expect("Failed to instantiate Octocrab");
 
-    let client = OctocrabClient { octocrab };
-    let gh = GitHub { client };
-
-    let repos = gh
-        .get_repos_with_changes(&args.owner, &args.repo, &args.base, &args.head)
-        .await;
-
-    let (gh, args) = (&gh, &args);
-
-    let created = join_all(repos.iter().map(|repo| async move {
-        gh.create_pr(
-            &args.owner,
-            repo,
-            &args.base,
-            &args.base_name,
-            &args.head,
-            args.dry_run,
-        )
-        .await
-        .map(|pr_number| pr_number.map(|n| (repo, n)))
-    }))
-    .await;
-
-    let prs = created
-        .into_iter()
-        .filter_map(|res| res.inspect_err(|err| eprintln!("{err}")).ok().flatten());
-
-    let reviewed = join_all(prs.map(|(repo, pr_number)| {
-        gh.request_reviews(&args.owner, repo, pr_number, &args.reviewer, args.dry_run)
-    }))
-    .await;
-
-    for err in reviewed.into_iter().filter_map(Result::err) {
-        eprintln!("{err}");
+    GitHub {
+        client: OctocrabClient { octocrab },
     }
 }
