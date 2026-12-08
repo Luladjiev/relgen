@@ -1,7 +1,7 @@
 # Relgen
 
-`relgen` is an opinionated command-line interface (CLI) tool, designed to simplify the way of creating release Pull
-Requests used in git-ops workflows.
+`relgen` is an opinionated command-line interface (CLI) tool that simplifies creating release Pull Requests across
+several repositories: one branch pair, one command, a Pull Request per repository.
 
 ## Usage
 
