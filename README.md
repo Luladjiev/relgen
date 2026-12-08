@@ -28,6 +28,40 @@ relgen --help
 
 `relgen --version` prints the installed version.
 
+## Configuration
+
+Repositories and reviewers are stored per owner in a TOML file, so a release run only needs the branches and the owner:
+
+```toml
+[owners.acme]
+repos = ["api", "web"]
+reviewers = ["alice", "bob"]
+
+[owners.other-org]
+repos = ["service"]
+reviewers = ["carol"]
+```
+
+`relgen --owner acme ...` then creates Pull Requests for `api` and `web` and requests reviews from `alice` and `bob`,
+while `--owner other-org` uses only its own lists. Owner names are matched case-insensitively, and an owner without a
+section needs `--repo` on the command line.
+
+Relgen reads `~/.relgen.toml` from your home directory (`%USERPROFILE%\.relgen.toml` on Windows), unless the
+`--config` flag points somewhere else.
+
+`--repo` and `--reviewer` override the matching list of the selected owner. The lists are resolved independently, so
+`--repo api` together with a section that only sets `reviewers` works as expected. Duplicate entries are removed, and
+the singular keys `repo` / `reviewer` are accepted as well.
+
+A missing default config file is ignored. A `--config` path that does not exist, or a file that fails to parse, is an
+error, and unknown keys are rejected so typos don't pass silently.
+
+With a config file in place, the example above becomes:
+
+```bash
+relgen --owner acme --head main --base prod-branch --base-name Production
+```
+
 ## Installation
 
 [Archives of precompiled binaries for relgen are available for Windows, macOS and Linux.](https://github.com/Luladjiev/relgen/releases)

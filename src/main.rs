@@ -6,16 +6,31 @@ use clap::Parser;
 use futures::future::join_all;
 use github::service::GitHub;
 use models::args::Args;
+use models::config::Config;
 use octocrab::Octocrab;
 
 #[tokio::main]
 async fn main() {
-    let args = match Args::try_parse() {
+    let mut args = match Args::try_parse() {
         Ok(args) => args,
         Err(e) => {
             e.exit();
         }
     };
+
+    let config = match Config::load_from(args.config.as_deref()) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    args.apply_config(config);
+
+    if let Err(message) = args.validate() {
+        eprintln!("{message}");
+        std::process::exit(1);
+    }
 
     let token = match std::env::var("GITHUB_TOKEN") {
         Ok(token) => token,
