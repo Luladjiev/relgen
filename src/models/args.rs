@@ -52,6 +52,8 @@ pub enum Command {
 pub enum ConfigAction {
     /// Interactively choose the repositories and reviewers of an owner
     Set(ConfigSetArgs),
+    /// Print the config file
+    Show(ConfigShowArgs),
 }
 
 #[derive(clap::Args, Debug)]
@@ -62,6 +64,16 @@ pub struct ConfigSetArgs {
         long,
         value_name = "PATH",
         help = "Config file to write [default: ~/.relgen.toml]"
+    )]
+    pub config: Option<PathBuf>,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ConfigShowArgs {
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Config file to print [default: ~/.relgen.toml]"
     )]
     pub config: Option<PathBuf>,
 }

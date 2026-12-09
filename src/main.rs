@@ -1,4 +1,5 @@
 mod config_editor;
+mod config_view;
 mod github;
 mod models;
 
@@ -30,6 +31,24 @@ async fn main() {
             {
                 eprintln!("{message}");
                 std::process::exit(1);
+            }
+
+            return;
+        }
+        Some(Command::Config {
+            action: ConfigAction::Show(show),
+        }) => {
+            match config_view::render(show.config.as_deref()) {
+                Ok(rendered) => {
+                    if let Err(message) = write_stdout(&rendered) {
+                        eprintln!("{message}");
+                        std::process::exit(1);
+                    }
+                }
+                Err(message) => {
+                    eprintln!("{message}");
+                    std::process::exit(1);
+                }
             }
 
             return;
@@ -98,6 +117,24 @@ async fn main() {
 
     for err in reviewed.into_iter().filter_map(Result::err) {
         eprintln!("{err}");
+    }
+}
+
+/// Prints `text` to stdout. `relgen config show | head` closes the pipe before
+/// everything is written, and `print!` panics on that EPIPE, so a broken pipe
+/// just ends the output.
+fn write_stdout(text: &str) -> Result<(), String> {
+    use std::io::Write;
+
+    let mut stdout = std::io::stdout().lock();
+
+    match stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(format!("Failed to write to stdout: {err}")),
     }
 }
 

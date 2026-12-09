@@ -120,6 +120,34 @@ fn config_set_defaults_to_the_default_config_path() {
 }
 
 #[test]
+fn parses_the_config_show_subcommand_without_release_args() {
+    let args = Args::parse_from(["relgen", "config", "show", "--config", "custom.toml"]);
+
+    let Some(Command::Config {
+        action: ConfigAction::Show(show),
+    }) = args.command
+    else {
+        panic!("expected the config show subcommand");
+    };
+
+    assert_eq!(show.config, Some(PathBuf::from("custom.toml")));
+}
+
+#[test]
+fn config_show_defaults_to_the_default_config_path() {
+    let args = Args::parse_from(["relgen", "config", "show"]);
+
+    let Some(Command::Config {
+        action: ConfigAction::Show(show),
+    }) = args.command
+    else {
+        panic!("expected the config show subcommand");
+    };
+
+    assert_eq!(show.config, None);
+}
+
+#[test]
 fn config_fills_lists_for_the_given_owner() {
     let mut release = release_for("coolOrg");
 

@@ -31,10 +31,7 @@ async fn choose_and_save<C: GithubClient>(
     owner: &str,
     explicit_config: Option<&Path>,
 ) -> Result<(), String> {
-    let path = match explicit_config {
-        Some(path) => path.to_path_buf(),
-        None => Config::default_path().ok_or("Could not resolve the home directory")?,
-    };
+    let path = Config::resolve_path(explicit_config).map_err(|err| err.message)?;
 
     let mut config = Config::load_or_default(&path).map_err(|err| err.to_string())?;
     let current = config.for_owner(owner);

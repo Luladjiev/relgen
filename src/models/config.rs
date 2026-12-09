@@ -48,6 +48,18 @@ impl Config {
         dirs::home_dir().map(|home| home.join(".relgen.toml"))
     }
 
+    /// The config file a command works with: `explicit` when given, otherwise
+    /// the default location. Fails only when `explicit` is missing and the
+    /// home directory cannot be resolved.
+    pub fn resolve_path(explicit: Option<&Path>) -> Result<PathBuf, ConfigError> {
+        match explicit {
+            Some(path) => Ok(path.to_path_buf()),
+            None => Config::default_path().ok_or_else(|| ConfigError {
+                message: "Could not resolve the home directory".to_string(),
+            }),
+        }
+    }
+
     /// Like [`Config::load_from`] but a missing file is treated as an empty
     /// configuration.
     pub fn load_or_default(path: &Path) -> Result<Config, ConfigError> {
@@ -126,13 +138,22 @@ impl Config {
         }
     }
 
-    fn read(path: &Path) -> Result<Config, ConfigError> {
-        let contents = fs::read_to_string(path).map_err(|err| ConfigError {
+    /// The file as it is on disk, comments and formatting included.
+    pub fn read_source(path: &Path) -> Result<String, ConfigError> {
+        fs::read_to_string(path).map_err(|err| ConfigError {
             message: format!("Failed to read config file {}: {err}", path.display()),
-        })?;
+        })
+    }
 
-        toml::from_str(&contents).map_err(|err| ConfigError {
+    /// Parses contents read from `path`, naming the file in the error so a
+    /// malformed config is easy to find.
+    pub fn parse(contents: &str, path: &Path) -> Result<Config, ConfigError> {
+        toml::from_str(contents).map_err(|err| ConfigError {
             message: format!("Failed to parse config file {}: {err}", path.display()),
         })
+    }
+
+    fn read(path: &Path) -> Result<Config, ConfigError> {
+        Config::parse(&Config::read_source(path)?, path)
     }
 }

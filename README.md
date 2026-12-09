@@ -80,6 +80,15 @@ With a config file in place, the example above becomes:
 relgen --owner acme --head main --base prod-branch --base-name Production
 ```
 
+### Showing the config
+
+```bash
+relgen config show
+```
+
+prints the config file as it is on disk, comments included, after checking that relgen can parse it. `--config
+<path>` prints another file; a missing file, a file that does not parse, and unknown keys are errors.
+
 ## Installation
 
 [Archives of precompiled binaries for relgen are available for Windows, macOS and Linux.](https://github.com/Luladjiev/relgen/releases)

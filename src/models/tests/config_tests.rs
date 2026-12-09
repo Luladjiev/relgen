@@ -1,6 +1,6 @@
 use crate::models::config::Config;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SAMPLE: &str = r#"
@@ -202,4 +202,21 @@ fn load_or_default_treats_a_missing_file_as_empty() {
     let config = Config::load_or_default(&path).expect("missing file should not fail");
 
     assert!(config.owners.is_empty());
+}
+
+#[test]
+fn resolve_path_prefers_the_explicit_path() {
+    let path = Config::resolve_path(Some(Path::new("custom.toml"))).expect("path should resolve");
+
+    assert_eq!(path, PathBuf::from("custom.toml"));
+}
+
+#[test]
+fn resolve_path_falls_back_to_the_default_path() {
+    let path = Config::resolve_path(None).expect("path should resolve");
+
+    assert_eq!(
+        path,
+        Config::default_path().expect("home directory should resolve")
+    );
 }
